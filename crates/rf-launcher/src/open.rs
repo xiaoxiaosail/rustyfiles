@@ -270,16 +270,20 @@ fn user_sid() -> Option<String> {
 }
 
 fn tell_the_user() {
+    use windows::Win32::Globalization::GetUserDefaultUILanguage;
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
-    use windows::core::w;
+    use windows::core::{HSTRING, PCWSTR};
+    // Low 10 bits are the primary language id; 0x04 is LANG_CHINESE (any Chinese locale gets the Simplified text).
+    let chinese = unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x04;
+    let text = HSTRING::from(if chinese {
+        "rustyfiles 已卸载，它更改的 Windows 设置也已恢复。文件夹将重新在文件资源管理器中打开。"
+    } else {
+        "rustyfiles was uninstalled, so the Windows settings it changed have been put back. Folders open in File Explorer again."
+    });
+    let title = HSTRING::from("rustyfiles");
     unsafe {
-        MessageBoxW(
-            None,
-            w!("rustyfiles was uninstalled, so the Windows settings it changed have been put back. Folders open in File Explorer again."),
-            w!("rustyfiles"),
-            MB_OK | MB_ICONINFORMATION,
-        )
-    };
+        MessageBoxW(None, PCWSTR::from_raw(text.as_ptr()), PCWSTR::from_raw(title.as_ptr()), MB_OK | MB_ICONINFORMATION);
+    }
 }
 
 /// This program's folder goes once it has exited (a running program cannot delete itself).

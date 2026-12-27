@@ -1,0 +1,109 @@
+name: Build zh-Hans portable
+
+# Builds the Windows x64 program with the completed Simplified Chinese locale
+# (crates/rf-app/locales/zh-Hans.json + _source.json) and publishes a portable zip
+# to this repository's Releases. Safe to re-run: uploads replace the old asset.
+on:
+  workflow_dispatch:
+  push:
+    branches: [zh-hans-complete]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: zh-hans-release-x64
+
+      - name: Build
+        run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+
+      - name: Collect files
+        shell: pwsh
+        run: |
+          $dir = "rustyfiles-zh-Hans-win-x64"
+          New-Item -ItemType Directory $dir -Force | Out-Null
+          $a = "target/release"
+          Copy-Item "$a/rustyfiles.exe", "$a/directlook.exe", "$a/rustyfiles-shellguard.exe", "$a/rustyfiles-elevated.exe", "$a/rustyfiles-launcher.exe", "$a/rustyfiles_dialog.dll", LICENSE $dir
+          $readme = @'
+          rustyfiles 简体中文完整汉化版（Windows x64 便携版）
+          ====================================================
+
+          版本：基于上游 1.3.5-beta.2（gelenmedya/rustyfiles）源码编译
+          汉化：简体中文（zh-Hans）全部 4428 条界面文案，补全了上游 2026-12-24 之后新增的 1016 条未翻译文本
+          （Dock、HyperIsland、HyperSearch、hyperdrive、表情面板、剪贴板历史、hypersnip、HyperTask 等新功能）。
+
+          使用方法：
+          1. 将本压缩包完整解压到任意文件夹（不要只复制其中的 exe）。
+          2. 运行 rustyfiles.exe 即可。Windows 系统语言为中文时会自动显示简体中文；
+             也可以在「设置 › 语言」中手动选择「简体中文」。
+          3. 本包是便携版，不需要安装；删除整个文件夹即可卸载。
+
+          文件说明：
+          - rustyfiles.exe              主程序
+          - directlook.exe              空格键快速预览的独立启动器
+          - rustyfiles-shellguard.exe   任务栏/外壳守护辅助程序
+          - rustyfiles-elevated.exe     管理员权限辅助程序
+          - rustyfiles-launcher.exe     启动器（Velopack 安装版的根入口占位，便携版一般用不到）
+          - rustyfiles_dialog.dll       打开/保存对话框替换组件
+          - LICENSE                     MIT 许可证
+
+          说明：
+          - 本包由社区源码编译，未经上游 SignPath 签名，Windows SmartScreen 可能提示"未知发布者"。
+          - 翻译文件位于 crates/rf-app/locales/zh-Hans.json，可随源码一起重新编译。
+          - 字体、右键菜单中的 Windows 自带项等由系统提供，不在汉化范围内。
+          '@
+          Set-Content -Path "$dir/汉化说明.txt" -Value $readme -Encoding utf8
+          Compress-Archive -Path "$dir/*" -DestinationPath "rustyfiles-zh-Hans-win-x64.zip" -Force
+          Copy-Item "crates/rf-app/locales/zh-Hans.json" "zh-Hans.json"
+          Get-ChildItem $dir | Select-Object Name, Length
+          Get-FileHash "rustyfiles-zh-Hans-win-x64.zip" -Algorithm SHA256 | Format-List
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-zh-Hans-win-x64
+          path: |
+            rustyfiles-zh-Hans-win-x64.zip
+            zh-Hans.json
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/zh-hans-complete'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "zh-hans-v1.3.5-beta.2"
+          $notes = @'
+          rustyfiles 1.3.5-beta.2 简体中文完整汉化版（Windows x64 便携版）
+
+          - 补全上游 2026-12-24 之后新增的 1016 条界面文案（Dock、HyperIsland、HyperSearch、hyperdrive、表情面板、剪贴板历史、hypersnip、HyperTask 等）。
+          - 简体中文共 4428 条，与源码中的全部界面文本一一对应（i18n_check 校验通过）。
+          - 下载 `rustyfiles-zh-Hans-win-x64.zip`，解压后运行 `rustyfiles.exe`。
+          - `zh-Hans.json` 是独立翻译文件，可放入源码 `crates/rf-app/locales/` 重新编译。
+          - 本构建未签名，SmartScreen 可能提示未知发布者。
+          '@
+          $old = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = $LASTEXITCODE -eq 0
+          $ErrorActionPreference = $old
+          if (-not $exists) {
+            gh release create $tag "rustyfiles-zh-Hans-win-x64.zip" "zh-Hans.json" --title "rustyfiles 简体中文完整汉化版 1.3.5-beta.2" --notes $notes
+          } else {
+            gh release upload $tag "rustyfiles-zh-Hans-win-x64.zip" "zh-Hans.json" --clobber
+            gh release edit $tag --title "rustyfiles 简体中文完整汉化版 1.3.5-beta.2" --notes $notes
+          }
